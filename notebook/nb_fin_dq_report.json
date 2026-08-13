@@ -1,0 +1,166 @@
+{
+  "name": "nb_fin_dq_report",
+  "properties": {
+    "description": "Generated Synapse notebook: nb_fin_dq_report",
+    "folder": {
+      "name": "dq"
+    },
+    "nbformat": 4,
+    "nbformat_minor": 2,
+    "bigDataPool": {
+      "referenceName": "sparkpool34",
+      "type": "BigDataPoolReference"
+    },
+    "sessionProperties": {
+      "driverMemory": "28g",
+      "driverCores": 4,
+      "executorMemory": "28g",
+      "executorCores": 4,
+      "numExecutors": 2,
+      "conf": {
+        "spark.dynamicAllocation.enabled": "false",
+        "spark.dynamicAllocation.minExecutors": "2",
+        "spark.dynamicAllocation.maxExecutors": "2",
+        "spark.sql.session.timeZone": "UTC"
+      }
+    },
+    "metadata": {
+      "saveOutput": true,
+      "enableDebugMode": false,
+      "kernelspec": {
+        "name": "synapse_pyspark",
+        "display_name": "Synapse PySpark"
+      },
+      "language_info": {
+        "name": "python"
+      }
+    },
+    "cells": [
+      {
+        "cell_type": "code",
+        "metadata": {},
+        "source": [
+          "%%configure\n",
+          "{\n",
+          "    \"driverMemory\": \"28g\",\n",
+          "    \"driverCores\": 4,\n",
+          "    \"executorMemory\": \"28g\",\n",
+          "    \"executorCores\": 4,\n",
+          "    \"numExecutors\": 2,\n",
+          "    \"conf\": {\n",
+          "        \"spark.sql.shuffle.partitions\": \"8\",\n",
+          "        \"spark.microsoft.delta.optimizeWrite.enabled\": \"true\",\n",
+          "        \"spark.sql.session.timeZone\": \"UTC\"\n",
+          "    }\n",
+          "}\n"
+        ],
+        "outputs": [],
+        "execution_count": null
+      },
+      {
+        "cell_type": "code",
+        "metadata": {
+          "tags": [
+            "parameters"
+          ]
+        },
+        "source": [
+          "run_id = \"manual\"\n",
+          "env = \"dev\"\n",
+          "storage_account = \"adlsdev01\"\n",
+          "load_date = \"2023-01-01\"\n"
+        ],
+        "outputs": [],
+        "execution_count": null
+      },
+      {
+        "cell_type": "code",
+        "metadata": {},
+        "source": [
+          "# -------------------------------------------------------------------------\n",
+          "# nb_fin_dq_report\n",
+          "# Summarize the most recent DQ results and table row counts for the\n",
+          "# financial domain. Returns a JSON report; does not write data.\n",
+          "# -------------------------------------------------------------------------\n",
+          "import json\n",
+          "import datetime as dt\n",
+          "from pyspark.sql import functions as F\n",
+          "from notebookutils import mssparkutils\n",
+          "\n",
+          "ctx = dict(mssparkutils.runtime.context)\n",
+          "RUN_ID = run_id if run_id != \"manual\" else (ctx.get(\"pipelinejobid\") or f\"local-{dt.datetime.utcnow():%Y%m%d%H%M%S}\")\n",
+          "NOTEBOOK = ctx.get(\"notebookname\", \"nb_fin_dq_report\")\n",
+          "POOL = mssparkutils.env.getPoolName()\n",
+          "LAKE = f\"abfss://lake@{storage_account}.dfs.core.windows.net\"\n",
+          "\n",
+          "LOAD_DATE = dt.date.fromisoformat(load_date)\n",
+          "\n",
+          "# -------------------------------------------------------------------------\n",
+          "# Latest DQ results for this run\n",
+          "# -------------------------------------------------------------------------\n",
+          "dq = (spark.read.format(\"delta\").load(f\"{LAKE}/_control/dq_results\")\n",
+          "           .where(F.col(\"run_id\") == F.lit(RUN_ID)))\n",
+          "\n",
+          "dq_summary = (dq\n",
+          "    .groupBy(\"table_name\", \"rule\", \"severity\")\n",
+          "    .agg(F.max(\"checked_at\").alias(\"latest_checked\"),\n",
+          "         F.first(\"passed\").alias(\"passed\"),\n",
+          "         F.first(\"bad_rows\").alias(\"bad_rows\"))\n",
+          "    .collect())\n",
+          "\n",
+          "# -------------------------------------------------------------------------\n",
+          "# Row counts for financial domain tables\n",
+          "# -------------------------------------------------------------------------\n",
+          "tables = [\n",
+          "    \"fin_bronze.br_party\",\n",
+          "    \"fin_bronze.br_party_account\",\n",
+          "    \"fin_bronze.br_party_kyc_record\",\n",
+          "    \"fin_bronze.br_account_transaction\",\n",
+          "    \"fin_silver.sl_party\",\n",
+          "    \"fin_silver.sl_party_account\",\n",
+          "    \"fin_silver.sl_party_kyc_record\",\n",
+          "    \"fin_silver.sl_account_transaction\",\n",
+          "    \"fin_gold.dim_party\",\n",
+          "    \"fin_gold.dim_account\",\n",
+          "    \"fin_gold.dim_kyc_type\",\n",
+          "    \"fin_gold.dim_date\",\n",
+          "    \"fin_gold.fact_account_transaction\",\n",
+          "    \"fin_gold.fact_kyc_status\",\n",
+          "    \"fin_gold.fact_balance_snapshot\"\n",
+          "]\n",
+          "\n",
+          "counts = {}\n",
+          "for t in tables:\n",
+          "    try:\n",
+          "        counts[t] = spark.table(t).count()\n",
+          "    except Exception:\n",
+          "        counts[t] = None\n",
+          "\n",
+          "# -------------------------------------------------------------------------\n",
+          "# Compose report\n",
+          "# -------------------------------------------------------------------------\n",
+          "report = {\n",
+          "    \"run_id\": RUN_ID,\n",
+          "    \"load_date\": str(LOAD_DATE),\n",
+          "    \"generated_at_utc\": dt.datetime.utcnow().isoformat() + \"Z\",\n",
+          "    \"dq_summary\": [\n",
+          "        {\"table\": r.table_name, \"rule\": r.rule, \"severity\": r.severity,\n",
+          "         \"passed\": bool(r.passed), \"bad_rows\": r.bad_rows, \"latest_checked\": str(r.latest_checked)}\n",
+          "        for r in dq_summary\n",
+          "    ],\n",
+          "    \"row_counts\": counts,\n",
+          "    \"notebook\": NOTEBOOK,\n",
+          "    \"pool\": POOL\n",
+          "}\n",
+          "\n",
+          "# -------------------------------------------------------------------------\n",
+          "# Exit\n",
+          "# -------------------------------------------------------------------------\n",
+          "mssparkutils.notebook.exit(json.dumps(report, indent=2, default=str))\n"
+        ],
+        "outputs": [],
+        "execution_count": null
+      }
+    ]
+  }
+}

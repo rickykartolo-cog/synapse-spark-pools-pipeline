@@ -1,0 +1,4 @@
+# Local development and validation dependencies (not installed on the Spark pool).
+pytest>=7.0
+delta-spark==2.4.0
+pyspark>=3.4.0,<3.5.0

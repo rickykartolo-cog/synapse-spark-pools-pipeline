@@ -1,0 +1,8 @@
+[tool.pytest.ini_options]
+minversion = "7.0"
+testpaths = ["tests"]
+pythonpath = ["src", "tests"]
+markers = [
+    "spark: requires a local Spark 3.4 + Delta 2.4 runtime",
+]
+addopts = "-ra -q"

@@ -1,0 +1,43 @@
+{
+  "pipeline_parameters": {
+    "pl_seed_mock_warehouse": {
+      "env": "dev",
+      "storage_account": "adlsdev01",
+      "start_date": "2026-08-01",
+      "end_date": "2026-08-07",
+      "base_date": "2026-08-01",
+      "scale_tier": "s",
+      "seed": "20260812"
+    },
+    "pl_daily_sales_load": {
+      "env": "dev",
+      "storage_account": "adlsdev01",
+      "load_date": "2026-08-08",
+      "base_date": "2026-08-01",
+      "scale_tier": "s",
+      "seed": "20260812"
+    },
+    "pl_fin_seed_mock_warehouse": {
+      "env": "dev",
+      "storage_account": "adlsdev01",
+      "start_date": "2026-08-01",
+      "end_date": "2026-08-07",
+      "base_date": "2026-08-01",
+      "scale_tier": "xs",
+      "seed": "20260812"
+    },
+    "pl_fin_daily_load": {
+      "env": "dev",
+      "storage_account": "adlsdev01",
+      "load_date": "2026-08-08",
+      "base_date": "2026-08-01",
+      "scale_tier": "xs",
+      "seed": "20260812"
+    }
+  },
+  "spark_pool": {
+    "referenceName": "sparkpool34",
+    "executorSize": "Small",
+    "numExecutors": 2
+  }
+}

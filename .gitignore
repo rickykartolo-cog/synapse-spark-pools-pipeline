@@ -1,0 +1,8 @@
+# Local Python environment
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Generated notebook/pipeline artifacts are tracked; this file is for tooling noise.
+.DS_Store

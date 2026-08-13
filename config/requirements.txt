@@ -1,0 +1,4 @@
+# Pool-level Python packages for the mock warehouse pipeline.
+# This pipeline intentionally uses only the built-in Synapse Spark 3.4
+# library set (PySpark 3.4.1, Delta Lake 2.4.0). No additional packages
+# are required.

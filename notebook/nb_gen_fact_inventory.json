@@ -1,0 +1,187 @@
+{
+  "name": "nb_gen_fact_inventory",
+  "properties": {
+    "description": "Generated Synapse notebook: nb_gen_fact_inventory",
+    "folder": {
+      "name": "bronze"
+    },
+    "nbformat": 4,
+    "nbformat_minor": 2,
+    "bigDataPool": {
+      "referenceName": "sparkpool34",
+      "type": "BigDataPoolReference"
+    },
+    "sessionProperties": {
+      "driverMemory": "28g",
+      "driverCores": 4,
+      "executorMemory": "28g",
+      "executorCores": 4,
+      "numExecutors": 2,
+      "conf": {
+        "spark.dynamicAllocation.enabled": "false",
+        "spark.dynamicAllocation.minExecutors": "2",
+        "spark.dynamicAllocation.maxExecutors": "2",
+        "spark.sql.session.timeZone": "UTC"
+      }
+    },
+    "metadata": {
+      "saveOutput": true,
+      "enableDebugMode": false,
+      "kernelspec": {
+        "name": "synapse_pyspark",
+        "display_name": "Synapse PySpark"
+      },
+      "language_info": {
+        "name": "python"
+      }
+    },
+    "cells": [
+      {
+        "cell_type": "code",
+        "metadata": {},
+        "source": [
+          "%%configure\n",
+          "{\n",
+          "    \"driverMemory\": \"28g\",\n",
+          "    \"driverCores\": 4,\n",
+          "    \"executorMemory\": \"28g\",\n",
+          "    \"executorCores\": 4,\n",
+          "    \"numExecutors\": 4,\n",
+          "    \"conf\": {\n",
+          "        \"spark.sql.shuffle.partitions\": \"32\",\n",
+          "        \"spark.microsoft.delta.optimizeWrite.enabled\": \"true\",\n",
+          "        \"spark.sql.session.timeZone\": \"UTC\"\n",
+          "    }\n",
+          "}\n"
+        ],
+        "outputs": [],
+        "execution_count": null
+      },
+      {
+        "cell_type": "code",
+        "metadata": {
+          "tags": [
+            "parameters"
+          ]
+        },
+        "source": [
+          "run_id = \"manual\"\n",
+          "env = \"dev\"\n",
+          "storage_account = \"adlsdev01\"\n",
+          "load_date = \"2026-08-01\"\n",
+          "scale_tier = \"s\"\n",
+          "seed = 20260812\n"
+        ],
+        "outputs": [],
+        "execution_count": null
+      },
+      {
+        "cell_type": "code",
+        "metadata": {},
+        "source": [
+          "# -------------------------------------------------------------------------\n",
+          "# nb_gen_fact_inventory\n",
+          "# Generate mock raw inventory JSON files in bronze/erp/inventory/_raw/.\n",
+          "# One snapshot per load_date. Overwrites the partition on rerun.\n",
+          "# -------------------------------------------------------------------------\n",
+          "import json\n",
+          "import math\n",
+          "import datetime as dt\n",
+          "from pyspark.sql import functions as F, types as T\n",
+          "from notebookutils import mssparkutils\n",
+          "\n",
+          "ctx = dict(mssparkutils.runtime.context)\n",
+          "RUN_ID = run_id if run_id != \"manual\" else (ctx.get(\"pipelinejobid\") or f\"local-{dt.datetime.utcnow():%Y%m%d%H%M%S}\")\n",
+          "NOTEBOOK = ctx.get(\"notebookname\", \"nb_gen_fact_inventory\")\n",
+          "POOL = mssparkutils.env.getPoolName()\n",
+          "LAKE = f\"abfss://lake@{storage_account}.dfs.core.windows.net\"\n",
+          "TARGET_PATH = f\"{LAKE}/bronze/erp/inventory/_raw\"\n",
+          "\n",
+          "SEED = int(seed)\n",
+          "LOAD_DATE = dt.date.fromisoformat(load_date)\n",
+          "\n",
+          "TIER_PRODUCTS = {\"xs\": 100, \"s\": 1_000, \"m\": 10_000, \"l\": 100_000}\n",
+          "TIER_STORES = {\"xs\": 10, \"s\": 100, \"m\": 1_000, \"l\": 10_000}\n",
+          "N_PRODUCTS = TIER_PRODUCTS.get(scale_tier, 1_000)\n",
+          "N_STORES = TIER_STORES.get(scale_tier, 100)\n",
+          "# One inventory row per active store-product combination, throttled for xs/s tiers\n",
+          "N_INVENTORY = min(N_PRODUCTS * N_STORES, 2_000_000)\n",
+          "\n",
+          "PRODUCT_BASE = 200_000_000\n",
+          "STORE_BASE   = 400_000_000\n",
+          "\n",
+          "started_at = dt.datetime.utcnow()\n",
+          "\n",
+          "partitions = max(1, min(200, math.ceil(N_INVENTORY / 50_000)))\n",
+          "\n",
+          "# Generate inventory snapshot deterministically\n",
+          "inventory = (\n",
+          "    spark.range(0, N_INVENTORY, step=1, numPartitions=partitions)\n",
+          "         .withColumnRenamed(\"id\", \"seq\")\n",
+          ")\n",
+          "\n",
+          "inventory = (\n",
+          "    inventory\n",
+          "    .withColumn(\"store_idx\",   F.pmod(F.col(\"seq\"), F.lit(N_STORES)).cast(\"bigint\"))\n",
+          "    .withColumn(\"store_id\",    F.col(\"store_idx\") + F.lit(STORE_BASE))\n",
+          "    .withColumn(\"product_idx\", F.floor(F.col(\"seq\") / F.lit(N_STORES)).cast(\"bigint\"))\n",
+          "    .withColumn(\"product_id\",  F.col(\"product_idx\") + F.lit(PRODUCT_BASE))\n",
+          "    .withColumn(\"h\",           F.xxhash64(F.col(\"store_id\"), F.col(\"product_id\"), F.lit(SEED + 100)))\n",
+          "    .withColumn(\"on_hand_qty\",\n",
+          "                F.when(F.pmod(F.col(\"h\"), F.lit(100)).cast(\"int\") < 5, F.lit(0))\n",
+          "                 .otherwise(F.pmod(F.col(\"h\"), F.lit(1_000)).cast(\"int\")))\n",
+          "    .withColumn(\"inventory_date\", F.lit(str(LOAD_DATE)))\n",
+          "    .withColumn(\"ingest_date\",    F.lit(str(LOAD_DATE)))\n",
+          "    .select(F.col(\"store_id\").cast(\"string\").alias(\"store_id\"),\n",
+          "            F.col(\"product_id\").cast(\"string\").alias(\"product_id\"),\n",
+          "            F.col(\"inventory_date\").cast(\"string\").alias(\"inventory_date\"),\n",
+          "            F.col(\"on_hand_qty\").cast(\"string\").alias(\"on_hand_qty\"))\n",
+          ")\n",
+          "\n",
+          "# Write raw JSON partition\n",
+          "(inventory.write.format(\"json\")\n",
+          "   .mode(\"overwrite\")\n",
+          "   .option(\"compression\", \"gzip\")\n",
+          "   .save(f\"{TARGET_PATH}/ingest_date={LOAD_DATE}\"))\n",
+          "\n",
+          "rows_written = inventory.count()\n",
+          "\n",
+          "# Manifest\n",
+          "manifest = {\n",
+          "    \"generator_version\": \"1.0.0\",\n",
+          "    \"generated_at_utc\": dt.datetime.utcnow().isoformat() + \"Z\",\n",
+          "    \"runtime\": {\"synapse_spark\": \"3.4\", \"spark\": \"3.4.1\", \"delta\": \"2.4.0\", \"python\": \"3.10\"},\n",
+          "    \"seed\": SEED,\n",
+          "    \"scale_tier\": scale_tier,\n",
+          "    \"load_date\": str(LOAD_DATE),\n",
+          "    \"n_inventory\": N_INVENTORY,\n",
+          "    \"rows_written\": rows_written\n",
+          "}\n",
+          "mssparkutils.fs.put(f\"{LAKE}/_control/manifest/{RUN_ID}_gen_fact_inventory.json\", json.dumps(manifest, indent=2), overwrite=True)\n",
+          "\n",
+          "# Audit + exit\n",
+          "ended_at = dt.datetime.utcnow()\n",
+          "(spark.createDataFrame(\n",
+          "    [(RUN_ID, ctx.get(\"pipelinejobid\", \"\"), ctx.get(\"activityrunid\", \"\"), NOTEBOOK, POOL,\n",
+          "      \"bronze/erp/inventory/_raw\", LOAD_DATE, 0, rows_written, 0, \"SUCCEEDED\", \"\", started_at, ended_at,\n",
+          "      (ended_at - started_at).total_seconds())],\n",
+          "    \"run_id STRING, pipeline_job_id STRING, activity_run_id STRING, notebook_name STRING, pool_name STRING, \"\n",
+          "    \"target_table STRING, load_date DATE, rows_read BIGINT, rows_written BIGINT, rows_quarantined BIGINT, \"\n",
+          "    \"status STRING, error_message STRING, started_at TIMESTAMP, ended_at TIMESTAMP, duration_sec DOUBLE\")\n",
+          " .write.format(\"delta\").mode(\"append\").save(f\"{LAKE}/_control/run_audit\"))\n",
+          "\n",
+          "mssparkutils.notebook.exit(json.dumps({\n",
+          "    \"status\": \"SUCCEEDED\",\n",
+          "    \"run_id\": RUN_ID,\n",
+          "    \"notebook\": NOTEBOOK,\n",
+          "    \"target_path\": TARGET_PATH,\n",
+          "    \"rows_written\": rows_written,\n",
+          "    \"load_date\": str(LOAD_DATE)\n",
+          "}))\n"
+        ],
+        "outputs": [],
+        "execution_count": null
+      }
+    ]
+  }
+}

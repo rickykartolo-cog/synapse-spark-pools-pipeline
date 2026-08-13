@@ -1,0 +1,188 @@
+{
+  "name": "nb_fin_bronze_land_kyc",
+  "properties": {
+    "description": "Generated Synapse notebook: nb_fin_bronze_land_kyc",
+    "folder": {
+      "name": "bronze"
+    },
+    "nbformat": 4,
+    "nbformat_minor": 2,
+    "bigDataPool": {
+      "referenceName": "sparkpool34",
+      "type": "BigDataPoolReference"
+    },
+    "sessionProperties": {
+      "driverMemory": "28g",
+      "driverCores": 4,
+      "executorMemory": "28g",
+      "executorCores": 4,
+      "numExecutors": 2,
+      "conf": {
+        "spark.dynamicAllocation.enabled": "false",
+        "spark.dynamicAllocation.minExecutors": "2",
+        "spark.dynamicAllocation.maxExecutors": "2",
+        "spark.sql.session.timeZone": "UTC"
+      }
+    },
+    "metadata": {
+      "saveOutput": true,
+      "enableDebugMode": false,
+      "kernelspec": {
+        "name": "synapse_pyspark",
+        "display_name": "Synapse PySpark"
+      },
+      "language_info": {
+        "name": "python"
+      }
+    },
+    "cells": [
+      {
+        "cell_type": "code",
+        "metadata": {},
+        "source": [
+          "%%configure\n",
+          "{\n",
+          "    \"driverMemory\": \"28g\",\n",
+          "    \"driverCores\": 4,\n",
+          "    \"executorMemory\": \"28g\",\n",
+          "    \"executorCores\": 4,\n",
+          "    \"numExecutors\": 4,\n",
+          "    \"conf\": {\n",
+          "        \"spark.sql.shuffle.partitions\": \"32\",\n",
+          "        \"spark.microsoft.delta.optimizeWrite.enabled\": \"true\",\n",
+          "        \"spark.sql.session.timeZone\": \"UTC\"\n",
+          "    }\n",
+          "}\n"
+        ],
+        "outputs": [],
+        "execution_count": null
+      },
+      {
+        "cell_type": "code",
+        "metadata": {
+          "tags": [
+            "parameters"
+          ]
+        },
+        "source": [
+          "run_id = \"manual\"\n",
+          "env = \"dev\"\n",
+          "storage_account = \"adlsdev01\"\n",
+          "start_date = \"2023-01-01\"\n",
+          "end_date = \"2023-01-01\"\n"
+        ],
+        "outputs": [],
+        "execution_count": null
+      },
+      {
+        "cell_type": "code",
+        "metadata": {},
+        "source": [
+          "# -------------------------------------------------------------------------\n",
+          "# nb_fin_bronze_land_kyc\n",
+          "# Land raw KYC record JSON files into fin_bronze.br_party_kyc_record.\n",
+          "# Idempotency: replaceWhere on the processed date range.\n",
+          "# -------------------------------------------------------------------------\n",
+          "import json\n",
+          "import datetime as dt\n",
+          "from pyspark.sql import functions as F, types as T\n",
+          "from notebookutils import mssparkutils\n",
+          "\n",
+          "ctx = dict(mssparkutils.runtime.context)\n",
+          "RUN_ID = run_id if run_id != \"manual\" else (ctx.get(\"pipelinejobid\") or f\"local-{dt.datetime.utcnow():%Y%m%d%H%M%S}\")\n",
+          "NOTEBOOK = ctx.get(\"notebookname\", \"nb_fin_bronze_land_kyc\")\n",
+          "POOL = mssparkutils.env.getPoolName()\n",
+          "LAKE = f\"abfss://lake@{storage_account}.dfs.core.windows.net\"\n",
+          "TARGET_TABLE = \"fin_bronze.br_party_kyc_record\"\n",
+          "RAW_PATH = f\"{LAKE}/fin_bronze/party_kyc_record/_raw\"\n",
+          "\n",
+          "START = dt.date.fromisoformat(start_date)\n",
+          "END   = dt.date.fromisoformat(end_date)\n",
+          "\n",
+          "RAW_SCHEMA = T.StructType([\n",
+          "    T.StructField(\"party_id\",      T.StringType(), True),\n",
+          "    T.StructField(\"kyc_type_code\", T.StringType(), True),\n",
+          "    T.StructField(\"status\",        T.StringType(), True),\n",
+          "    T.StructField(\"checked_date\",  T.StringType(), True)\n",
+          "])\n",
+          "\n",
+          "started_at = dt.datetime.utcnow()\n",
+          "\n",
+          "raw = (spark.read.format(\"json\")\n",
+          "            .schema(RAW_SCHEMA)\n",
+          "            .load(RAW_PATH)\n",
+          "            .where((F.col(\"ingest_date\") >= F.lit(str(START))) &\n",
+          "                   (F.col(\"ingest_date\") <= F.lit(str(END)))))\n",
+          "\n",
+          "rows_read = raw.count()\n",
+          "\n",
+          "bronze = (\n",
+          "    raw\n",
+          "    .withColumn(\"_ingest_ts\",  F.current_timestamp())\n",
+          "    .withColumn(\"_source_file\", F.input_file_name())\n",
+          "    .withColumn(\"_run_id\",     F.lit(RUN_ID))\n",
+          ")\n",
+          "\n",
+          "if START == END:\n",
+          "    replace_clause = f\"ingest_date = '{START}'\"\n",
+          "else:\n",
+          "    replace_clause = f\"ingest_date >= '{START}' AND ingest_date <= '{END}'\"\n",
+          "\n",
+          "(bronze.write.format(\"delta\").mode(\"overwrite\")\n",
+          "   .option(\"replaceWhere\", replace_clause)\n",
+          "   .saveAsTable(TARGET_TABLE))\n",
+          "\n",
+          "rows_written = bronze.count()\n",
+          "\n",
+          "# -------------------------------------------------------------------------\n",
+          "# DQ gate\n",
+          "# -------------------------------------------------------------------------\n",
+          "schema_ok = dict(bronze.dtypes) == {\n",
+          "    \"party_id\": \"string\", \"kyc_type_code\": \"string\", \"status\": \"string\", \"checked_date\": \"string\",\n",
+          "    \"ingest_date\": \"date\", \"_ingest_ts\": \"timestamp\", \"_source_file\": \"string\", \"_run_id\": \"string\"\n",
+          "}\n",
+          "count_ok = rows_written > 0\n",
+          "keys_ok = bronze.where(\"party_id IS NOT NULL AND kyc_type_code IS NOT NULL\").count() == rows_written\n",
+          "\n",
+          "dq_rows = [\n",
+          "    (RUN_ID, TARGET_TABLE, \"schema_conformance\", \"fail\", 0 if schema_ok else 1, schema_ok, dt.datetime.utcnow()),\n",
+          "    (RUN_ID, TARGET_TABLE, \"row_count_positive\", \"fail\", 0 if count_ok else 1, count_ok, dt.datetime.utcnow()),\n",
+          "    (RUN_ID, TARGET_TABLE, \"keys_not_null\",      \"fail\", 0 if keys_ok else 1, keys_ok, dt.datetime.utcnow())\n",
+          "]\n",
+          "(spark.createDataFrame(dq_rows,\n",
+          "    \"run_id STRING, table_name STRING, rule STRING, severity STRING, bad_rows BIGINT, passed BOOLEAN, checked_at TIMESTAMP\")\n",
+          " .write.format(\"delta\").mode(\"append\").save(f\"{LAKE}/_control/dq_results\"))\n",
+          "\n",
+          "failures = [r for r in dq_rows if r[3] == \"fail\" and not r[5]]\n",
+          "if failures:\n",
+          "    raise Exception(f\"DQ gate failed for {TARGET_TABLE}: {failures}\")\n",
+          "\n",
+          "# -------------------------------------------------------------------------\n",
+          "# Audit + exit\n",
+          "# -------------------------------------------------------------------------\n",
+          "ended_at = dt.datetime.utcnow()\n",
+          "(spark.createDataFrame(\n",
+          "    [(RUN_ID, ctx.get(\"pipelinejobid\", \"\"), ctx.get(\"activityrunid\", \"\"), NOTEBOOK, POOL,\n",
+          "      TARGET_TABLE, START, rows_read, rows_written, 0, \"SUCCEEDED\", \"\", started_at, ended_at,\n",
+          "      (ended_at - started_at).total_seconds())],\n",
+          "    \"run_id STRING, pipeline_job_id STRING, activity_run_id STRING, notebook_name STRING, pool_name STRING, \"\n",
+          "    \"target_table STRING, load_date DATE, rows_read BIGINT, rows_written BIGINT, rows_quarantined BIGINT, \"\n",
+          "    \"status STRING, error_message STRING, started_at TIMESTAMP, ended_at TIMESTAMP, duration_sec DOUBLE\")\n",
+          " .write.format(\"delta\").mode(\"append\").save(f\"{LAKE}/_control/run_audit\"))\n",
+          "\n",
+          "mssparkutils.notebook.exit(json.dumps({\n",
+          "    \"status\": \"SUCCEEDED\",\n",
+          "    \"run_id\": RUN_ID,\n",
+          "    \"notebook\": NOTEBOOK,\n",
+          "    \"target_table\": TARGET_TABLE,\n",
+          "    \"rows_read\": rows_read,\n",
+          "    \"rows_written\": rows_written,\n",
+          "    \"date_range\": [str(START), str(END)]\n",
+          "}))\n"
+        ],
+        "outputs": [],
+        "execution_count": null
+      }
+    ]
+  }
+}

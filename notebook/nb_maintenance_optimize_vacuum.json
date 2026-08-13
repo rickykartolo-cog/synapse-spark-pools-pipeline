@@ -1,0 +1,148 @@
+{
+  "name": "nb_maintenance_optimize_vacuum",
+  "properties": {
+    "description": "Generated Synapse notebook: nb_maintenance_optimize_vacuum",
+    "folder": {
+      "name": "maintenance"
+    },
+    "nbformat": 4,
+    "nbformat_minor": 2,
+    "bigDataPool": {
+      "referenceName": "sparkpool34",
+      "type": "BigDataPoolReference"
+    },
+    "sessionProperties": {
+      "driverMemory": "28g",
+      "driverCores": 4,
+      "executorMemory": "28g",
+      "executorCores": 4,
+      "numExecutors": 2,
+      "conf": {
+        "spark.dynamicAllocation.enabled": "false",
+        "spark.dynamicAllocation.minExecutors": "2",
+        "spark.dynamicAllocation.maxExecutors": "2",
+        "spark.sql.session.timeZone": "UTC"
+      }
+    },
+    "metadata": {
+      "saveOutput": true,
+      "enableDebugMode": false,
+      "kernelspec": {
+        "name": "synapse_pyspark",
+        "display_name": "Synapse PySpark"
+      },
+      "language_info": {
+        "name": "python"
+      }
+    },
+    "cells": [
+      {
+        "cell_type": "code",
+        "metadata": {},
+        "source": [
+          "%%configure\n",
+          "{\n",
+          "    \"driverMemory\": \"28g\",\n",
+          "    \"driverCores\": 4,\n",
+          "    \"executorMemory\": \"28g\",\n",
+          "    \"executorCores\": 4,\n",
+          "    \"numExecutors\": 2,\n",
+          "    \"conf\": {\n",
+          "        \"spark.sql.shuffle.partitions\": \"8\",\n",
+          "        \"spark.microsoft.delta.optimizeWrite.enabled\": \"true\",\n",
+          "        \"spark.sql.session.timeZone\": \"UTC\"\n",
+          "    }\n",
+          "}\n"
+        ],
+        "outputs": [],
+        "execution_count": null
+      },
+      {
+        "cell_type": "code",
+        "metadata": {
+          "tags": [
+            "parameters"
+          ]
+        },
+        "source": [
+          "run_id = \"manual\"\n",
+          "env = \"dev\"\n",
+          "storage_account = \"adlsdev01\"\n",
+          "days_back = \"7\"\n"
+        ],
+        "outputs": [],
+        "execution_count": null
+      },
+      {
+        "cell_type": "code",
+        "metadata": {},
+        "source": [
+          "# -------------------------------------------------------------------------\n",
+          "# nb_maintenance_optimize_vacuum\n",
+          "# Weekly maintenance: OPTIMIZE recent partitions and VACUUM with 7-day retention.\n",
+          "# Idempotency: OPTIMIZE and VACUUM are safe to repeat.\n",
+          "# -------------------------------------------------------------------------\n",
+          "import json\n",
+          "import datetime as dt\n",
+          "from notebookutils import mssparkutils\n",
+          "\n",
+          "ctx = dict(mssparkutils.runtime.context)\n",
+          "RUN_ID = run_id if run_id != \"manual\" else (ctx.get(\"pipelinejobid\") or f\"local-{dt.datetime.utcnow():%Y%m%d%H%M%S}\")\n",
+          "NOTEBOOK = ctx.get(\"notebookname\", \"nb_maintenance_optimize_vacuum\")\n",
+          "POOL = mssparkutils.env.getPoolName()\n",
+          "LAKE = f\"abfss://lake@{storage_account}.dfs.core.windows.net\"\n",
+          "\n",
+          "DAYS_BACK = int(days_back)\n",
+          "started_at = dt.datetime.utcnow()\n",
+          "\n",
+          "# -------------------------------------------------------------------------\n",
+          "# Tables to maintain (zone, table_name, partition_predicate)\n",
+          "# -------------------------------------------------------------------------\n",
+          "tables = [\n",
+          "    (\"sales_bronze.br_orders\",     f\"ingest_date >= current_date() - INTERVAL {DAYS_BACK} DAYS\"),\n",
+          "    (\"sales_bronze.br_inventory\",  f\"ingest_date >= current_date() - INTERVAL {DAYS_BACK} DAYS\"),\n",
+          "    (\"sales_silver.sl_orders\",     f\"order_date >= current_date() - INTERVAL {DAYS_BACK} DAYS\"),\n",
+          "    (\"sales_silver.sl_inventory\",  f\"inventory_date >= current_date() - INTERVAL {DAYS_BACK} DAYS\"),\n",
+          "    (\"sales_gold.fact_orders\",     f\"date_key >= int(date_format(current_date() - INTERVAL {DAYS_BACK} DAYS, 'yyyyMMdd'))\"),\n",
+          "    (\"sales_gold.fact_inventory\",  f\"date_key >= int(date_format(current_date() - INTERVAL {DAYS_BACK} DAYS, 'yyyyMMdd'))\")\n",
+          "]\n",
+          "\n",
+          "results = []\n",
+          "for table, predicate in tables:\n",
+          "    try:\n",
+          "        spark.sql(f\"OPTIMIZE {table} WHERE {predicate}\")\n",
+          "        spark.sql(f\"VACUUM {table} RETAIN 168 HOURS\")\n",
+          "        results.append({\"table\": table, \"status\": \"ok\"})\n",
+          "    except Exception as e:\n",
+          "        results.append({\"table\": table, \"status\": \"error\", \"message\": str(e)})\n",
+          "\n",
+          "# -------------------------------------------------------------------------\n",
+          "# Audit\n",
+          "# -------------------------------------------------------------------------\n",
+          "ended_at = dt.datetime.utcnow()\n",
+          "rows_written = len(results)\n",
+          "(spark.createDataFrame(\n",
+          "    [(RUN_ID, ctx.get(\"pipelinejobid\", \"\"), ctx.get(\"activityrunid\", \"\"), NOTEBOOK, POOL,\n",
+          "      \"maintenance\", None, 0, rows_written, 0, \"SUCCEEDED\", \"\", started_at, ended_at,\n",
+          "      (ended_at - started_at).total_seconds())],\n",
+          "    \"run_id STRING, pipeline_job_id STRING, activity_run_id STRING, notebook_name STRING, pool_name STRING, \"\n",
+          "    \"target_table STRING, load_date DATE, rows_read BIGINT, rows_written BIGINT, rows_quarantined BIGINT, \"\n",
+          "    \"status STRING, error_message STRING, started_at TIMESTAMP, ended_at TIMESTAMP, duration_sec DOUBLE\")\n",
+          " .write.format(\"delta\").mode(\"append\").save(f\"{LAKE}/_control/run_audit\"))\n",
+          "\n",
+          "# -------------------------------------------------------------------------\n",
+          "# Exit\n",
+          "# -------------------------------------------------------------------------\n",
+          "mssparkutils.notebook.exit(json.dumps({\n",
+          "    \"status\": \"SUCCEEDED\",\n",
+          "    \"run_id\": RUN_ID,\n",
+          "    \"notebook\": NOTEBOOK,\n",
+          "    \"results\": results\n",
+          "}))\n"
+        ],
+        "outputs": [],
+        "execution_count": null
+      }
+    ]
+  }
+}

@@ -1,0 +1,951 @@
+{
+  "name": "pl_seed_mock_warehouse",
+  "properties": {
+    "description": "Seed the mock enterprise sales warehouse: dimensions, bronze raw files, silver, gold, and DQ report.",
+    "parameters": {
+      "env": {
+        "type": "string",
+        "defaultValue": "dev"
+      },
+      "storage_account": {
+        "type": "string",
+        "defaultValue": "adlsdev01"
+      },
+      "start_date": {
+        "type": "string",
+        "defaultValue": "2026-08-01"
+      },
+      "end_date": {
+        "type": "string",
+        "defaultValue": "2026-08-07"
+      },
+      "base_date": {
+        "type": "string",
+        "defaultValue": "2026-08-01"
+      },
+      "scale_tier": {
+        "type": "string",
+        "defaultValue": "s"
+      },
+      "seed": {
+        "type": "string",
+        "defaultValue": "20260812"
+      }
+    },
+    "activities": [
+      {
+        "name": "act_configure_lake",
+        "type": "SynapseNotebook",
+        "dependsOn": [],
+        "policy": {
+          "timeout": "0.02:00:00",
+          "retry": 1,
+          "retryIntervalInSeconds": 60,
+          "secureOutput": false,
+          "secureInput": false
+        },
+        "typeProperties": {
+          "notebook": {
+            "referenceName": "nb_configure_lake",
+            "type": "NotebookReference"
+          },
+          "parameters": {
+            "env": {
+              "value": "@pipeline().parameters.env",
+              "type": "Expression"
+            },
+            "storage_account": {
+              "value": "@pipeline().parameters.storage_account",
+              "type": "Expression"
+            },
+            "run_id": {
+              "value": "@pipeline().RunId",
+              "type": "Expression"
+            }
+          },
+          "snapshot": true,
+          "sparkPool": {
+            "referenceName": "sparkpool34",
+            "type": "BigDataPoolReference"
+          },
+          "executorSize": "Small",
+          "conf": {
+            "spark.dynamicAllocation.enabled": "false"
+          },
+          "numExecutors": 2
+        }
+      },
+      {
+        "name": "act_gen_dim_date",
+        "type": "SynapseNotebook",
+        "dependsOn": [
+          {
+            "activity": "act_configure_lake",
+            "dependencyConditions": [
+              "Succeeded"
+            ]
+          }
+        ],
+        "policy": {
+          "timeout": "0.02:00:00",
+          "retry": 1,
+          "retryIntervalInSeconds": 60,
+          "secureOutput": false,
+          "secureInput": false
+        },
+        "typeProperties": {
+          "notebook": {
+            "referenceName": "nb_gen_dim_date",
+            "type": "NotebookReference"
+          },
+          "parameters": {
+            "env": {
+              "value": "@pipeline().parameters.env",
+              "type": "Expression"
+            },
+            "storage_account": {
+              "value": "@pipeline().parameters.storage_account",
+              "type": "Expression"
+            },
+            "run_id": {
+              "value": "@pipeline().RunId",
+              "type": "Expression"
+            },
+            "start_date": {
+              "value": "@pipeline().parameters.start_date",
+              "type": "Expression"
+            },
+            "end_date": {
+              "value": "@pipeline().parameters.end_date",
+              "type": "Expression"
+            }
+          },
+          "snapshot": true,
+          "sparkPool": {
+            "referenceName": "sparkpool34",
+            "type": "BigDataPoolReference"
+          },
+          "executorSize": "Small",
+          "conf": {
+            "spark.dynamicAllocation.enabled": "false"
+          },
+          "numExecutors": 2
+        }
+      },
+      {
+        "name": "act_gen_dim_product",
+        "type": "SynapseNotebook",
+        "dependsOn": [
+          {
+            "activity": "act_configure_lake",
+            "dependencyConditions": [
+              "Succeeded"
+            ]
+          }
+        ],
+        "policy": {
+          "timeout": "0.02:00:00",
+          "retry": 1,
+          "retryIntervalInSeconds": 60,
+          "secureOutput": false,
+          "secureInput": false
+        },
+        "typeProperties": {
+          "notebook": {
+            "referenceName": "nb_gen_dim_product",
+            "type": "NotebookReference"
+          },
+          "parameters": {
+            "env": {
+              "value": "@pipeline().parameters.env",
+              "type": "Expression"
+            },
+            "storage_account": {
+              "value": "@pipeline().parameters.storage_account",
+              "type": "Expression"
+            },
+            "run_id": {
+              "value": "@pipeline().RunId",
+              "type": "Expression"
+            },
+            "scale_tier": {
+              "value": "@pipeline().parameters.scale_tier",
+              "type": "Expression"
+            },
+            "seed": {
+              "value": "@pipeline().parameters.seed",
+              "type": "Expression"
+            }
+          },
+          "snapshot": true,
+          "sparkPool": {
+            "referenceName": "sparkpool34",
+            "type": "BigDataPoolReference"
+          },
+          "executorSize": "Small",
+          "conf": {
+            "spark.dynamicAllocation.enabled": "false"
+          },
+          "numExecutors": 2
+        }
+      },
+      {
+        "name": "act_gen_dim_store",
+        "type": "SynapseNotebook",
+        "dependsOn": [
+          {
+            "activity": "act_configure_lake",
+            "dependencyConditions": [
+              "Succeeded"
+            ]
+          }
+        ],
+        "policy": {
+          "timeout": "0.02:00:00",
+          "retry": 1,
+          "retryIntervalInSeconds": 60,
+          "secureOutput": false,
+          "secureInput": false
+        },
+        "typeProperties": {
+          "notebook": {
+            "referenceName": "nb_gen_dim_store",
+            "type": "NotebookReference"
+          },
+          "parameters": {
+            "env": {
+              "value": "@pipeline().parameters.env",
+              "type": "Expression"
+            },
+            "storage_account": {
+              "value": "@pipeline().parameters.storage_account",
+              "type": "Expression"
+            },
+            "run_id": {
+              "value": "@pipeline().RunId",
+              "type": "Expression"
+            },
+            "scale_tier": {
+              "value": "@pipeline().parameters.scale_tier",
+              "type": "Expression"
+            },
+            "seed": {
+              "value": "@pipeline().parameters.seed",
+              "type": "Expression"
+            }
+          },
+          "snapshot": true,
+          "sparkPool": {
+            "referenceName": "sparkpool34",
+            "type": "BigDataPoolReference"
+          },
+          "executorSize": "Small",
+          "conf": {
+            "spark.dynamicAllocation.enabled": "false"
+          },
+          "numExecutors": 2
+        }
+      },
+      {
+        "name": "act_gen_dim_customer",
+        "type": "SynapseNotebook",
+        "dependsOn": [
+          {
+            "activity": "act_configure_lake",
+            "dependencyConditions": [
+              "Succeeded"
+            ]
+          }
+        ],
+        "policy": {
+          "timeout": "0.02:00:00",
+          "retry": 1,
+          "retryIntervalInSeconds": 60,
+          "secureOutput": false,
+          "secureInput": false
+        },
+        "typeProperties": {
+          "notebook": {
+            "referenceName": "nb_gen_dim_customer",
+            "type": "NotebookReference"
+          },
+          "parameters": {
+            "env": {
+              "value": "@pipeline().parameters.env",
+              "type": "Expression"
+            },
+            "storage_account": {
+              "value": "@pipeline().parameters.storage_account",
+              "type": "Expression"
+            },
+            "run_id": {
+              "value": "@pipeline().RunId",
+              "type": "Expression"
+            },
+            "scale_tier": {
+              "value": "@pipeline().parameters.scale_tier",
+              "type": "Expression"
+            },
+            "seed": {
+              "value": "@pipeline().parameters.seed",
+              "type": "Expression"
+            },
+            "load_date": {
+              "value": "@pipeline().parameters.start_date",
+              "type": "Expression"
+            }
+          },
+          "snapshot": true,
+          "sparkPool": {
+            "referenceName": "sparkpool34",
+            "type": "BigDataPoolReference"
+          },
+          "executorSize": "Small",
+          "conf": {
+            "spark.dynamicAllocation.enabled": "false"
+          },
+          "numExecutors": 2
+        }
+      },
+      {
+        "name": "act_gen_fact_orders",
+        "type": "SynapseNotebook",
+        "dependsOn": [
+          {
+            "activity": "act_configure_lake",
+            "dependencyConditions": [
+              "Succeeded"
+            ]
+          }
+        ],
+        "policy": {
+          "timeout": "0.02:00:00",
+          "retry": 0,
+          "retryIntervalInSeconds": 60,
+          "secureOutput": false,
+          "secureInput": false
+        },
+        "typeProperties": {
+          "notebook": {
+            "referenceName": "nb_gen_fact_orders",
+            "type": "NotebookReference"
+          },
+          "parameters": {
+            "env": {
+              "value": "@pipeline().parameters.env",
+              "type": "Expression"
+            },
+            "storage_account": {
+              "value": "@pipeline().parameters.storage_account",
+              "type": "Expression"
+            },
+            "run_id": {
+              "value": "@pipeline().RunId",
+              "type": "Expression"
+            },
+            "scale_tier": {
+              "value": "@pipeline().parameters.scale_tier",
+              "type": "Expression"
+            },
+            "seed": {
+              "value": "@pipeline().parameters.seed",
+              "type": "Expression"
+            },
+            "start_date": {
+              "value": "@pipeline().parameters.start_date",
+              "type": "Expression"
+            },
+            "end_date": {
+              "value": "@pipeline().parameters.end_date",
+              "type": "Expression"
+            },
+            "base_date": {
+              "value": "@pipeline().parameters.base_date",
+              "type": "Expression"
+            }
+          },
+          "snapshot": true,
+          "sparkPool": {
+            "referenceName": "sparkpool34",
+            "type": "BigDataPoolReference"
+          },
+          "executorSize": "Small",
+          "conf": {
+            "spark.dynamicAllocation.enabled": "false"
+          },
+          "numExecutors": 2
+        }
+      },
+      {
+        "name": "act_bronze_land_orders",
+        "type": "SynapseNotebook",
+        "dependsOn": [
+          {
+            "activity": "act_gen_fact_orders",
+            "dependencyConditions": [
+              "Succeeded"
+            ]
+          }
+        ],
+        "policy": {
+          "timeout": "0.02:00:00",
+          "retry": 1,
+          "retryIntervalInSeconds": 60,
+          "secureOutput": false,
+          "secureInput": false
+        },
+        "typeProperties": {
+          "notebook": {
+            "referenceName": "nb_bronze_land_orders",
+            "type": "NotebookReference"
+          },
+          "parameters": {
+            "env": {
+              "value": "@pipeline().parameters.env",
+              "type": "Expression"
+            },
+            "storage_account": {
+              "value": "@pipeline().parameters.storage_account",
+              "type": "Expression"
+            },
+            "run_id": {
+              "value": "@pipeline().RunId",
+              "type": "Expression"
+            },
+            "start_date": {
+              "value": "@pipeline().parameters.start_date",
+              "type": "Expression"
+            },
+            "end_date": {
+              "value": "@pipeline().parameters.end_date",
+              "type": "Expression"
+            }
+          },
+          "snapshot": true,
+          "sparkPool": {
+            "referenceName": "sparkpool34",
+            "type": "BigDataPoolReference"
+          },
+          "executorSize": "Small",
+          "conf": {
+            "spark.dynamicAllocation.enabled": "false"
+          },
+          "numExecutors": 2
+        }
+      },
+      {
+        "name": "act_silver_merge_orders",
+        "type": "SynapseNotebook",
+        "dependsOn": [
+          {
+            "activity": "act_bronze_land_orders",
+            "dependencyConditions": [
+              "Succeeded"
+            ]
+          },
+          {
+            "activity": "act_gen_dim_product",
+            "dependencyConditions": [
+              "Succeeded"
+            ]
+          }
+        ],
+        "policy": {
+          "timeout": "0.02:00:00",
+          "retry": 1,
+          "retryIntervalInSeconds": 60,
+          "secureOutput": false,
+          "secureInput": false
+        },
+        "typeProperties": {
+          "notebook": {
+            "referenceName": "nb_silver_merge_orders",
+            "type": "NotebookReference"
+          },
+          "parameters": {
+            "env": {
+              "value": "@pipeline().parameters.env",
+              "type": "Expression"
+            },
+            "storage_account": {
+              "value": "@pipeline().parameters.storage_account",
+              "type": "Expression"
+            },
+            "run_id": {
+              "value": "@pipeline().RunId",
+              "type": "Expression"
+            },
+            "start_date": {
+              "value": "@pipeline().parameters.start_date",
+              "type": "Expression"
+            },
+            "end_date": {
+              "value": "@pipeline().parameters.end_date",
+              "type": "Expression"
+            }
+          },
+          "snapshot": true,
+          "sparkPool": {
+            "referenceName": "sparkpool34",
+            "type": "BigDataPoolReference"
+          },
+          "executorSize": "Small",
+          "conf": {
+            "spark.dynamicAllocation.enabled": "false"
+          },
+          "numExecutors": 2
+        }
+      },
+      {
+        "name": "act_gold_build_fact_orders",
+        "type": "SynapseNotebook",
+        "dependsOn": [
+          {
+            "activity": "act_silver_merge_orders",
+            "dependencyConditions": [
+              "Succeeded"
+            ]
+          },
+          {
+            "activity": "act_gen_dim_customer",
+            "dependencyConditions": [
+              "Succeeded"
+            ]
+          },
+          {
+            "activity": "act_gen_dim_product",
+            "dependencyConditions": [
+              "Succeeded"
+            ]
+          },
+          {
+            "activity": "act_gen_dim_store",
+            "dependencyConditions": [
+              "Succeeded"
+            ]
+          }
+        ],
+        "policy": {
+          "timeout": "0.02:00:00",
+          "retry": 1,
+          "retryIntervalInSeconds": 60,
+          "secureOutput": false,
+          "secureInput": false
+        },
+        "typeProperties": {
+          "notebook": {
+            "referenceName": "nb_gold_build_fact_orders",
+            "type": "NotebookReference"
+          },
+          "parameters": {
+            "env": {
+              "value": "@pipeline().parameters.env",
+              "type": "Expression"
+            },
+            "storage_account": {
+              "value": "@pipeline().parameters.storage_account",
+              "type": "Expression"
+            },
+            "run_id": {
+              "value": "@pipeline().RunId",
+              "type": "Expression"
+            },
+            "start_date": {
+              "value": "@pipeline().parameters.start_date",
+              "type": "Expression"
+            },
+            "end_date": {
+              "value": "@pipeline().parameters.end_date",
+              "type": "Expression"
+            }
+          },
+          "snapshot": true,
+          "sparkPool": {
+            "referenceName": "sparkpool34",
+            "type": "BigDataPoolReference"
+          },
+          "executorSize": "Small",
+          "conf": {
+            "spark.dynamicAllocation.enabled": "false"
+          },
+          "numExecutors": 2
+        }
+      },
+      {
+        "name": "act_gen_fact_inventory",
+        "type": "SynapseNotebook",
+        "dependsOn": [
+          {
+            "activity": "act_configure_lake",
+            "dependencyConditions": [
+              "Succeeded"
+            ]
+          }
+        ],
+        "policy": {
+          "timeout": "0.02:00:00",
+          "retry": 0,
+          "retryIntervalInSeconds": 60,
+          "secureOutput": false,
+          "secureInput": false
+        },
+        "typeProperties": {
+          "notebook": {
+            "referenceName": "nb_gen_fact_inventory",
+            "type": "NotebookReference"
+          },
+          "parameters": {
+            "env": {
+              "value": "@pipeline().parameters.env",
+              "type": "Expression"
+            },
+            "storage_account": {
+              "value": "@pipeline().parameters.storage_account",
+              "type": "Expression"
+            },
+            "run_id": {
+              "value": "@pipeline().RunId",
+              "type": "Expression"
+            },
+            "scale_tier": {
+              "value": "@pipeline().parameters.scale_tier",
+              "type": "Expression"
+            },
+            "seed": {
+              "value": "@pipeline().parameters.seed",
+              "type": "Expression"
+            },
+            "load_date": {
+              "value": "@pipeline().parameters.end_date",
+              "type": "Expression"
+            }
+          },
+          "snapshot": true,
+          "sparkPool": {
+            "referenceName": "sparkpool34",
+            "type": "BigDataPoolReference"
+          },
+          "executorSize": "Small",
+          "conf": {
+            "spark.dynamicAllocation.enabled": "false"
+          },
+          "numExecutors": 2
+        }
+      },
+      {
+        "name": "act_bronze_land_inventory",
+        "type": "SynapseNotebook",
+        "dependsOn": [
+          {
+            "activity": "act_gen_fact_inventory",
+            "dependencyConditions": [
+              "Succeeded"
+            ]
+          }
+        ],
+        "policy": {
+          "timeout": "0.02:00:00",
+          "retry": 1,
+          "retryIntervalInSeconds": 60,
+          "secureOutput": false,
+          "secureInput": false
+        },
+        "typeProperties": {
+          "notebook": {
+            "referenceName": "nb_bronze_land_inventory",
+            "type": "NotebookReference"
+          },
+          "parameters": {
+            "env": {
+              "value": "@pipeline().parameters.env",
+              "type": "Expression"
+            },
+            "storage_account": {
+              "value": "@pipeline().parameters.storage_account",
+              "type": "Expression"
+            },
+            "run_id": {
+              "value": "@pipeline().RunId",
+              "type": "Expression"
+            },
+            "load_date": {
+              "value": "@pipeline().parameters.end_date",
+              "type": "Expression"
+            }
+          },
+          "snapshot": true,
+          "sparkPool": {
+            "referenceName": "sparkpool34",
+            "type": "BigDataPoolReference"
+          },
+          "executorSize": "Small",
+          "conf": {
+            "spark.dynamicAllocation.enabled": "false"
+          },
+          "numExecutors": 2
+        }
+      },
+      {
+        "name": "act_silver_merge_inventory",
+        "type": "SynapseNotebook",
+        "dependsOn": [
+          {
+            "activity": "act_bronze_land_inventory",
+            "dependencyConditions": [
+              "Succeeded"
+            ]
+          },
+          {
+            "activity": "act_gen_dim_product",
+            "dependencyConditions": [
+              "Succeeded"
+            ]
+          },
+          {
+            "activity": "act_gen_dim_store",
+            "dependencyConditions": [
+              "Succeeded"
+            ]
+          }
+        ],
+        "policy": {
+          "timeout": "0.02:00:00",
+          "retry": 1,
+          "retryIntervalInSeconds": 60,
+          "secureOutput": false,
+          "secureInput": false
+        },
+        "typeProperties": {
+          "notebook": {
+            "referenceName": "nb_silver_merge_inventory",
+            "type": "NotebookReference"
+          },
+          "parameters": {
+            "env": {
+              "value": "@pipeline().parameters.env",
+              "type": "Expression"
+            },
+            "storage_account": {
+              "value": "@pipeline().parameters.storage_account",
+              "type": "Expression"
+            },
+            "run_id": {
+              "value": "@pipeline().RunId",
+              "type": "Expression"
+            },
+            "load_date": {
+              "value": "@pipeline().parameters.end_date",
+              "type": "Expression"
+            }
+          },
+          "snapshot": true,
+          "sparkPool": {
+            "referenceName": "sparkpool34",
+            "type": "BigDataPoolReference"
+          },
+          "executorSize": "Small",
+          "conf": {
+            "spark.dynamicAllocation.enabled": "false"
+          },
+          "numExecutors": 2
+        }
+      },
+      {
+        "name": "act_gold_build_fact_inventory",
+        "type": "SynapseNotebook",
+        "dependsOn": [
+          {
+            "activity": "act_silver_merge_inventory",
+            "dependencyConditions": [
+              "Succeeded"
+            ]
+          },
+          {
+            "activity": "act_gen_dim_product",
+            "dependencyConditions": [
+              "Succeeded"
+            ]
+          },
+          {
+            "activity": "act_gen_dim_store",
+            "dependencyConditions": [
+              "Succeeded"
+            ]
+          }
+        ],
+        "policy": {
+          "timeout": "0.02:00:00",
+          "retry": 1,
+          "retryIntervalInSeconds": 60,
+          "secureOutput": false,
+          "secureInput": false
+        },
+        "typeProperties": {
+          "notebook": {
+            "referenceName": "nb_gold_build_fact_inventory",
+            "type": "NotebookReference"
+          },
+          "parameters": {
+            "env": {
+              "value": "@pipeline().parameters.env",
+              "type": "Expression"
+            },
+            "storage_account": {
+              "value": "@pipeline().parameters.storage_account",
+              "type": "Expression"
+            },
+            "run_id": {
+              "value": "@pipeline().RunId",
+              "type": "Expression"
+            },
+            "load_date": {
+              "value": "@pipeline().parameters.end_date",
+              "type": "Expression"
+            }
+          },
+          "snapshot": true,
+          "sparkPool": {
+            "referenceName": "sparkpool34",
+            "type": "BigDataPoolReference"
+          },
+          "executorSize": "Small",
+          "conf": {
+            "spark.dynamicAllocation.enabled": "false"
+          },
+          "numExecutors": 2
+        }
+      },
+      {
+        "name": "act_apply_customer_updates",
+        "type": "SynapseNotebook",
+        "dependsOn": [
+          {
+            "activity": "act_gen_dim_customer",
+            "dependencyConditions": [
+              "Succeeded"
+            ]
+          }
+        ],
+        "policy": {
+          "timeout": "0.02:00:00",
+          "retry": 0,
+          "retryIntervalInSeconds": 60,
+          "secureOutput": false,
+          "secureInput": false
+        },
+        "typeProperties": {
+          "notebook": {
+            "referenceName": "nb_gold_apply_customer_updates",
+            "type": "NotebookReference"
+          },
+          "parameters": {
+            "env": {
+              "value": "@pipeline().parameters.env",
+              "type": "Expression"
+            },
+            "storage_account": {
+              "value": "@pipeline().parameters.storage_account",
+              "type": "Expression"
+            },
+            "run_id": {
+              "value": "@pipeline().RunId",
+              "type": "Expression"
+            },
+            "scale_tier": {
+              "value": "@pipeline().parameters.scale_tier",
+              "type": "Expression"
+            },
+            "seed": {
+              "value": "@pipeline().parameters.seed",
+              "type": "Expression"
+            },
+            "load_date": {
+              "value": "@pipeline().parameters.end_date",
+              "type": "Expression"
+            }
+          },
+          "snapshot": true,
+          "sparkPool": {
+            "referenceName": "sparkpool34",
+            "type": "BigDataPoolReference"
+          },
+          "executorSize": "Small",
+          "conf": {
+            "spark.dynamicAllocation.enabled": "false"
+          },
+          "numExecutors": 2
+        }
+      },
+      {
+        "name": "act_dq_report",
+        "type": "SynapseNotebook",
+        "dependsOn": [
+          {
+            "activity": "act_gold_build_fact_orders",
+            "dependencyConditions": [
+              "Succeeded"
+            ]
+          },
+          {
+            "activity": "act_gold_build_fact_inventory",
+            "dependencyConditions": [
+              "Succeeded"
+            ]
+          },
+          {
+            "activity": "act_apply_customer_updates",
+            "dependencyConditions": [
+              "Succeeded"
+            ]
+          }
+        ],
+        "policy": {
+          "timeout": "0.02:00:00",
+          "retry": 1,
+          "retryIntervalInSeconds": 60,
+          "secureOutput": false,
+          "secureInput": false
+        },
+        "typeProperties": {
+          "notebook": {
+            "referenceName": "nb_dq_report",
+            "type": "NotebookReference"
+          },
+          "parameters": {
+            "env": {
+              "value": "@pipeline().parameters.env",
+              "type": "Expression"
+            },
+            "storage_account": {
+              "value": "@pipeline().parameters.storage_account",
+              "type": "Expression"
+            },
+            "run_id": {
+              "value": "@pipeline().RunId",
+              "type": "Expression"
+            },
+            "load_date": {
+              "value": "@pipeline().parameters.end_date",
+              "type": "Expression"
+            }
+          },
+          "snapshot": true,
+          "sparkPool": {
+            "referenceName": "sparkpool34",
+            "type": "BigDataPoolReference"
+          },
+          "executorSize": "Small",
+          "conf": {
+            "spark.dynamicAllocation.enabled": "false"
+          },
+          "numExecutors": 2
+        }
+      }
+    ],
+    "annotations": [
+      "generated",
+      "spark34",
+      "mock-dw"
+    ]
+  }
+}
